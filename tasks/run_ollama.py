@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
 Generic Ollama runner for tasks that produce file output without tool use.
-Reads the full prompt from stdin, calls Ollama's OpenAI-compatible API,
+Reads the full prompt from stdin, calls Ollama's native /api/chat endpoint,
 extracts the HTML report, writes it to disk, and sends it via send_email.py.
 """
+import json
 import os
 import re
 import subprocess
 import sys
-
-from openai import OpenAI
+import urllib.request
 
 
 def extract_html(content: str) -> str:
@@ -28,21 +28,35 @@ def extract_html(content: str) -> str:
 def main() -> None:
     prompt = sys.stdin.read()
 
-    base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+    # Note: must be the bare host, not the OpenAI-compat /v1 base — the
+    # OpenAI-compat endpoint silently ignores num_ctx and truncates long
+    # reports at the model's default 4096-token context window.
+    base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1").removesuffix("/v1")
     model = os.environ.get("OLLAMA_MODEL", "gemma3:4b")
+    num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
     report_path = os.environ.get("REPORT_PATH", "/tmp/report.html")
     send_script = os.environ.get("SEND_SCRIPT", "/tasks/homelab-health/send_email.py")
 
-    print(f"Calling Ollama at {base_url} model={model}", flush=True)
+    print(f"Calling Ollama at {base_url} model={model} num_ctx={num_ctx}", flush=True)
 
-    client = OpenAI(base_url=base_url, api_key="ollama")
-    response = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.1,
+    payload = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "options": {"temperature": 0.1, "num_ctx": num_ctx},
+    }).encode()
+    req = urllib.request.Request(
+        f"{base_url}/api/chat",
+        data=payload,
+        headers={"Content-Type": "application/json"},
     )
+    with urllib.request.urlopen(req, timeout=600) as resp:
+        result = json.load(resp)
 
-    html = extract_html(response.choices[0].message.content)
+    if result.get("done_reason") != "stop":
+        print(f"WARNING: generation ended early (done_reason={result.get('done_reason')})", flush=True)
+
+    html = extract_html(result["message"]["content"])
 
     with open(report_path, "w") as f:
         f.write(html)
