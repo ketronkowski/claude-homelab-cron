@@ -36,7 +36,8 @@ else
             --bare \
             --tools "" \
             --permission-mode dontAsk \
-            --max-budget-usd "${MAX_BUDGET_USD:-0.50}")
+            --max-budget-usd "${MAX_BUDGET_USD:-0.50}") \
+        || { echo "ERROR: claude failed, so nothing was sent: ${REPORT:0:500}" >&2; exit 1; }
 
     printf '%s\n' "$REPORT" | SEND_SCRIPT="$TASK_DIR/send_email.py" python3 /tasks/send_report.py
 fi
