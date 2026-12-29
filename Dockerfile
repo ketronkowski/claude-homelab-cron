@@ -30,15 +30,15 @@ RUN curl -sSL "https://github.com/argoproj/argo-cd/releases/latest/download/argo
     -o /usr/local/bin/argocd && \
     chmod +x /usr/local/bin/argocd
 
-# Claude Code CLI
-RUN npm install -g @anthropic-ai/claude-code
+# Claude Code CLI. Pinned, so the version that runs is the version in git.
+ARG CLAUDE_CODE_VERSION=2.1.352
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
-COPY tasks/run_ollama.py /tasks/run_ollama.py
+COPY tasks/run_ollama.py tasks/send_report.py /tasks/
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-# claude --dangerously-skip-permissions refuses to run as root
-# node:22-slim already has a non-root 'node' user (uid 1000)
+# Run as the non-root 'node' user (uid 1000) that node:22-slim already has
 USER node
 
 ENV TASK_DIR=/tasks/homelab-health
